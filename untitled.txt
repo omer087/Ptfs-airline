@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PTFS Airlines | לוח טיסות</title>
+    
+    <!-- ספריות חיצוניות -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@400;700&display=swap');
+        body { font-family: 'Assistant', sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // --- כאן אתה מחליף את הפרטים מה-Firebase שלך ---
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "YOUR_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        // אתחול Firebase
+        if (!firebase.apps.length) {
+            firebase.initializeApp(firebaseConfig);
+        }
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+
+        const App = () => {
+            const [page, setPage] = useState('home');
+            const [flights, setFlights] = useState([]);
+            const [isAdmin, setIsAdmin] = useState(false);
+            const [utcTime, setUtcTime] = useState('');
+            const [showPassInput, setShowPassInput] = useState(false);
+            const [passValue, setPassValue] = useState('');
+
+            useEffect(() => {
+                auth.signInAnonymously().catch(console.error);
+                
+                const timer = setInterval(() => {
+                    setUtcTime(new Date().toUTCString().split(' ')[4]);
+                }, 1000);
+
+                const unsubscribe = db.collection('flights').onSnapshot(snap => {
+                    const list = snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+                    setFlights(list.sort((a,b) => a.time.localeCompare(b.time)));
+                }, (error) => console.log("המתן להגדרת Firebase:", error));
+
+                return () => {
+                    clearInterval(timer);
+                    unsubscribe();
+                };
+            }, []);
+
+            const handleAdminToggle = () => {
+                if (isAdmin) {
+                    setIsAdmin(false);
+                } else {
+                    setShowPassInput(true);
+                }
+            };
+
+            const checkPassword = (e) => {
+                e.preventDefault();
+                if (passValue === 'omer156') {
+                    setIsAdmin(true);
+                    setShowPassInput(false);
+                    setPassValue('');
+                } else {
+                    alert("סיסמה שגויה!");
+                    setPassValue('');
+                }
+            };
+
+            const addFlight = async (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData);
+                try {
+                    await db.collection('flights').add(data);
+                    e.target.reset();
+                    alert("הטיסה נוספה בהצלחה!");
+                } catch (err) {
+                    alert("שגיאה: וודא שהגדרת את Firebase נכון.");
+                }
+            };
+
+            const deleteFlight = async (id) => {
+                if(confirm("למחוק את הטיסה?")) await db.collection('flights').doc(id).delete();
+            };
+
+            return (
+                <div className="min-h-screen flex flex-col">
+                    {/* Header */}
+                    <header className="bg-white border-b p-4 flex justify-between items-center sticky top-0 z-20 shadow-sm">
+                        <div className="flex items-center gap-2 cursor-pointer" onClick={() => setPage('home')}>
+                            <div className="bg-blue-600 text-white p-1 rounded">✈</div>
+                            <h1 className="font-bold text-xl tracking-tight text-blue-900">PTFS Airlines</h1>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {showPassInput ? (
+                                <form onSubmit={checkPassword} className="flex gap-1">
+                                    <input 
+                                        type="password" 
+                                        placeholder="סיסמה" 
+                                        className="border rounded px-2 py-1 text-xs w-24 outline-none focus:border-blue-500"
+                                        value={passValue}
+                                        onChange={(e) => setPassValue(e.target.value)}
+                                        autoFocus
+                                    />
+                                    <button type="submit" className="bg-blue-600 text-white text-[10px] px-2 py-1 rounded">אישור</button>
+                                    <button type="button" onClick={() => setShowPassInput(false)} className="text-[10px] px-2 py-1 rounded bg-gray-100">X</button>
+                                </form>
+                            ) : (
+                                <button 
+                                    onClick={handleAdminToggle}
+                                    className={`text-[10px] px-3 py-1 rounded-full font-bold uppercase ${isAdmin ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-500'}`}
+                                >
+                                    {isAdmin ? 'מצב קפטן פעיל' : 'מצב קפטן'}
+                                </button>
+                            )}
+                        </div>
+                    </header>
+
+                    {/* Main Content */}
+                    <main className="flex-grow p-4 max-w-lg mx-auto w-full">
+                        {page === 'home' ? (
+                            <div className="text-center py-12 space-y-6">
+                                <h2 className="text-3xl font-bold text-gray-800">שלום נוסע,</h2>
+                                <p className="text-gray-500">ברוך הבא למערכת ניהול הטיסות הרשמית של PTFS.</p>
+                                <button 
+                                    onClick={() => setPage('flights')}
+                                    className="w-full bg-blue-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-blue-200 active:scale-95 transition"
+                                >
+                                    כניסה ללוח הטיסות
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                <div className="flex justify-between items-center">
+                                    <h3 className="text-xl font-bold">לוח טיסות חי</h3>
+                                    <div className="text-blue-600 font-mono text-sm bg-blue-50 px-2 py-1 rounded">UTC: {utcTime}</div>
+                                </div>
+
+                                {isAdmin && (
+                                    <div className="animate-in slide-in-from-top duration-300">
+                                        <form onSubmit={addFlight} className="bg-white p-4 rounded-2xl shadow-sm border border-blue-100 space-y-3 mb-6">
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <input name="number" placeholder="מספר טיסה" className="bg-gray-50 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500" required />
+                                                <input name="time" type="time" className="bg-gray-50 p-3 rounded-xl text-sm outline-none" required />
+                                                <input name="origin" placeholder="מוצא" className="bg-gray-50 p-3 rounded-xl text-sm outline-none" required />
+                                                <input name="destination" placeholder="יעד" className="bg-gray-50 p-3 rounded-xl text-sm outline-none" required />
+                                            </div>
+                                            <select name="status" className="w-full bg-gray-50 p-3 rounded-xl text-sm outline-none">
+                                                <option>בזמן</option>
+                                                <option>עלייה למטוס</option>
+                                                <option>בטיסה</option>
+                                                <option>עיכוב</option>
+                                                <option>נחתה</option>
+                                            </select>
+                                            <button className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold">פרסם טיסה ללוח</button>
+                                        </form>
+                                    </div>
+                                )}
+
+                                <div className="space-y-3">
+                                    {flights.length === 0 && (
+                                        <div className="text-center py-10 text-gray-400 italic">אין טיסות מתוכננות כרגע</div>
+                                    )}
+                                    {flights.map(f => (
+                                        <div key={f.id} className="bg-white p-4 rounded-2xl shadow-sm border flex justify-between items-center">
+                                            <div className="flex gap-3 items-center">
+                                                <div className="text-lg font-bold text-blue-700">{f.number}</div>
+                                                <div className="text-xs text-gray-500">{f.origin} ➔ {f.destination}</div>
+                                            </div>
+                                            <div className="flex items-center gap-4">
+                                                <div className="text-right">
+                                                    <div className="font-mono font-bold leading-none">{f.time}</div>
+                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                                        f.status === 'בזמן' ? 'bg-green-100 text-green-700' : 
+                                                        f.status === 'עיכוב' ? 'bg-red-100 text-red-700' : 'bg-blue-50 text-blue-600'
+                                                    }`}>{f.status}</span>
+                                                </div>
+                                                {isAdmin && (
+                                                    <button onClick={() => deleteFlight(f.id)} className="text-red-200 hover:text-red-500 font-bold px-2 text-xl">×</button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <button onClick={() => setPage('home')} className="w-full text-blue-500 text-sm font-medium py-4">← חזרה לתפריט ראשי</button>
+                            </div>
+                        )}
+                    </main>
+
+                    <footer className="p-6 text-center text-gray-300 text-[10px] uppercase tracking-widest">
+                        PTFS Airlines Network System
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
+
